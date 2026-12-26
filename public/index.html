@@ -1,13 +1,211 @@
-<!doctype html><title>PulseBoard</title><style>body{font-family:system-ui;margin:30px}button,input,select{padding:8px;margin:4px}.cols{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.col{background:#f6f6f6;border-radius:12px;padding:12px;min-height:200px}.card{background:#fff;border-radius:8px;padding:10px;margin:8px 0}</style>
-<h1>PulseBoard — Realtime Task Board</h1><p id=live>Connecting live stream…</p>
-<input id=title placeholder="New task"><button onclick=add()>Add task</button><div class=cols id=cols></div>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PulseBoard — Realtime Task Board</title>
+<style>
+:root{--bg:#0f172a;--panel:#1e293b;--card:#fff;--ink:#0f172a;--mut:#64748b;--acc:#6366f1}
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;background:#f1f5f9;color:var(--ink)}
+header{background:var(--bg);color:#fff;padding:14px 22px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header h1{font-size:20px;margin:0}.live{color:#4ade80;font-size:13px}main{padding:18px 22px;max-width:1400px;margin:auto}
+button,input,select{padding:8px 10px;margin:3px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}
+button{background:var(--acc);color:#fff;border:0;cursor:pointer}button.ghost{background:#e2e8f0;color:var(--ink)}
+button.danger{background:#dc2626}.panel{background:#fff;border-radius:12px;padding:14px;margin:12px 0;box-shadow:0 1px 3px #0001}
+.cols{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}@media(max-width:900px){.cols{grid-template-columns:1fr 1fr}}
+.col{background:#e8edf5;border-radius:12px;padding:10px;min-height:220px}.col.over{outline:2px dashed var(--acc)}
+.card{background:var(--card);border-radius:10px;padding:10px;margin:8px 0;cursor:grab;box-shadow:0 1px 2px #0002}
+.card small{color:var(--mut)}.chip{display:inline-block;color:#fff;border-radius:99px;padding:1px 8px;font-size:11px;margin:2px 2px 0 0}
+.badge{font-size:11px;border-radius:99px;padding:1px 7px;background:#e2e8f0}.overdue{background:#fee2e2;color:#b91c1c;font-weight:700}
+.soon{background:#fef3c7;color:#92400e;font-weight:700}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.bar-row{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px}.bar-row span{width:110px}
+.bar{height:16px;background:var(--acc);border-radius:4px;min-width:2px}.burn{display:flex;align-items:flex-end;gap:3px;height:90px}
+.burn div{flex:1;background:#38bdf8;border-radius:3px 3px 0 0;position:relative}.unread{font-weight:700}
+li{margin:5px 0}.err{color:#b91c1c}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#22c55e;margin-right:5px}
+</style></head><body>
+<header><h1>⚡ PulseBoard</h1><span class="live" id="live">not connected</span>
+<span id="who"></span><span style="flex:1"></span><span id="presence"></span>
+<button class="ghost" id="logout" style="display:none" onclick="logout()">Log out</button></header>
+<main>
+<section class="panel" id="authPanel">
+  <h2>Login</h2>
+  <p><small>Demo owner: demo@pulseboard.dev / demo12345 · member: asha@pulseboard.dev / asha12345 · viewer (read-only): viewer@pulseboard.dev / viewer12345</small></p>
+  <input id="name" placeholder="Name (register only)" style="display:none">
+  <input id="email" value="demo@pulseboard.dev" size="26">
+  <input id="password" type="password" value="demo12345">
+  <button onclick="auth('login')">Login</button>
+  <button class="ghost" onclick="toggleRegister()" id="regToggle">Register instead</button>
+  <p class="err" id="authErr"></p>
+</section>
+
+<div id="app" style="display:none">
+<section class="panel"><h3 style="margin-top:0">New task</h3>
+  <input id="tTitle" placeholder="Task title" size="30">
+  <select id="tPriority"><option>low</option><option selected>medium</option><option>high</option></select>
+  <select id="tAssignee"></select>
+  <input id="tDue" type="date">
+  <span id="tLabels"></span>
+  <button onclick="addTask()">Add task</button>
+  <span style="margin-left:14px"><input id="lName" placeholder="New label" size="12">
+  <input id="lColor" type="color" value="#6366f1"><button class="ghost" onclick="addLabel()">Add label</button></span>
+  <p class="err" id="taskErr"></p>
+</section>
+
+<section class="panel"><h3 style="margin-top:0">Search &amp; filters</h3>
+  <input id="fQ" placeholder="Search title/description" oninput="load()">
+  <select id="fAssignee" onchange="load()"><option value="">All assignees</option></select>
+  <select id="fPriority" onchange="load()"><option value="">All priorities</option><option>low</option><option>medium</option><option>high</option></select>
+  <select id="fLabel" onchange="load()"><option value="">All labels</option></select>
+  <label><input type="checkbox" id="fOverdue" onchange="load()"> Overdue only</label>
+  <button class="ghost" onclick="clearFilters()">Clear</button> <span id="count"></span>
+</section>
+
+<div class="cols" id="cols"></div>
+
+<section class="panel" id="detail" style="display:none"></section>
+
+<div class="grid">
+<section class="panel"><h3 style="margin-top:0">🔔 Notifications <span id="unread" class="badge"></span></h3>
+  <button class="ghost" onclick="readAll()">Mark all read</button><ul id="notifs"></ul></section>
+<section class="panel"><h3 style="margin-top:0">📊 Analytics</h3><div id="analytics"></div>
+  <h4>Burndown (remaining, 14 days)</h4><div class="burn" id="burn"></div></section>
+<section class="panel"><h3 style="margin-top:0">🕘 Activity / audit feed</h3><ul id="activity"></ul></section>
+<section class="panel"><h3 style="margin-top:0">⚙️ Background jobs (simulated)</h3>
+  <button onclick="enqueue('due-date-reminder')">Enqueue due reminders</button>
+  <button onclick="enqueue('daily-digest')">Enqueue daily digest</button>
+  <button class="ghost" onclick="processJobs()">Process queue</button>
+  <ul id="jobs"></ul></section>
+</div>
+</div>
+</main>
 <script>
-let teamId;const names={todo:'To do',in_progress:'In progress',review:'Review',done:'Done'};
-async function load(){const h=await (await fetch('/api/health')).json();teamId=h.teamId;
- const b=await (await fetch(`/api/teams/${teamId}/board`)).json();
- cols.innerHTML=Object.entries(b.columns).map(([c,tasks])=>`<div class=col><h3>${names[c]}</h3>${tasks.map(t=>`<div class=card><b>${t.title}</b><p>${t.assignee} · ${t.priority}</p><select onchange="move('${t.id}',this.value)">${Object.keys(names).map(k=>`<option ${k===c?'selected':''} value=${k}>${names[k]}</option>`).join('')}</select></div>`).join('')}</div>`).join('')}
-async function add(){await fetch('/api/tasks',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({teamId,title:title.value,assignee:'Deepanshu'})});title.value=''}
-async function move(id,column){await fetch(`/api/tasks/${id}/move`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({column})})}
-new EventSource('/api/events').onmessage=e=>{live.textContent='Live: '+e.data;load()};
-load();
-</script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NAMES={todo:'To do',in_progress:'In progress',review:'Review',done:'Done'};
+let token=localStorage.getItem('pb_token')||'', me=null, teamId=null, boardData=null, es=null, registering=false, selected=null;
+
+async function api(path,opts={}){
+  const r=await fetch(path,{...opts,headers:{'content-type':'application/json',authorization:'Bearer '+token,...(opts.headers||{})}});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(data.error?.message||('HTTP '+r.status));
+  return data;
+}
+function toggleRegister(){registering=!registering;$('name').style.display=registering?'':'none';
+  $('regToggle').textContent=registering?'Login instead':'Register instead';
+  document.querySelector('#authPanel button').textContent=registering?'Register':'Login';
+  document.querySelector('#authPanel button').setAttribute('onclick',`auth('${registering?'register':'login'}')`);}
+async function auth(mode){
+  try{
+    const body={email:$('email').value,password:$('password').value};
+    if(mode==='register')body.name=$('name').value;
+    const r=await fetch('/api/auth/'+mode,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json(); if(!r.ok)throw new Error(d.error?.message||'auth failed');
+    token=d.token; localStorage.setItem('pb_token',token); await start();
+  }catch(e){$('authErr').textContent=e.message;}
+}
+function logout(){token='';localStorage.removeItem('pb_token');es?.close();location.reload();}
+async function start(){
+  const d=await api('/api/auth/me'); me=d.user; teamId=d.teams[0]?.id;
+  $('who').textContent=me.name+' ('+me.email+')'+(d.teams[0]?' · '+d.teams[0].name+' · '+(d.teams[0].members.find(m=>m.userId===me.id)?.role||''):'');
+  $('authPanel').style.display='none'; $('app').style.display=''; $('logout').style.display='';
+  connect(); await load();
+}
+function connect(){
+  es?.close(); es=new EventSource('/api/events?token='+encodeURIComponent(token));
+  es.onmessage=e=>{
+    const ev=JSON.parse(e.data);
+    $('live').textContent='● live: '+ev.type;
+    if(ev.type==='connected'||ev.type==='presence'||ev.type==='heartbeat')
+      renderPresence(ev.payload.presence||ev.payload);
+    if(['task.created','task.moved','task.updated','task.deleted','comment.added','label.created','notification.created','job.completed'].includes(ev.type)) load();
+  };
+  es.onerror=()=>{$('live').textContent='○ reconnecting…';};
+}
+function renderPresence(list){
+  if(!Array.isArray(list))return;
+  $('presence').innerHTML=list.map(p=>`<span class="badge"><span class="dot"></span>${esc(p.name)}</span>`).join(' ');
+}
+function filters(){
+  const p=new URLSearchParams();
+  if($('fQ').value)p.set('q',$('fQ').value);
+  if($('fAssignee').value)p.set('assignee',$('fAssignee').value);
+  if($('fPriority').value)p.set('priority',$('fPriority').value);
+  if($('fLabel').value)p.set('label',$('fLabel').value);
+  if($('fOverdue').checked)p.set('overdue','true');
+  return p.toString();
+}
+async function load(){
+  if(!teamId)return;
+  boardData=await api(`/api/teams/${teamId}/board?${filters()}`);
+  $('count').textContent=boardData.total+' task(s)';
+  const members=boardData.team.members;
+  const keep=(el,html)=>{const v=el.value;el.innerHTML=html;el.value=v;};
+  keep($('tAssignee'),'<option value="">Unassigned</option>'+members.map(m=>`<option value="${m.userId}">${esc(m.name)} (${m.role})</option>`).join(''));
+  keep($('fAssignee'),'<option value="">All assignees</option>'+members.map(m=>`<option value="${m.userId}">${esc(m.name)}</option>`).join(''));
+  keep($('fLabel'),'<option value="">All labels</option>'+boardData.labels.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join(''));
+  $('tLabels').innerHTML=boardData.labels.map(l=>`<label class="chip" style="background:${esc(l.color)}"><input type="checkbox" class="tLabel" value="${l.id}"> ${esc(l.name)}</label>`).join('');
+  $('cols').innerHTML=Object.entries(boardData.columns).map(([c,tasks])=>`
+    <div class="col" data-col="${c}" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="drop(event,'${c}')">
+    <h3>${NAMES[c]} (${tasks.length})</h3>
+    ${tasks.map(t=>`<div class="card" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${t.id}')" onclick="showDetail('${t.id}')">
+      <b>${esc(t.title)}</b><br><small>${esc(t.assignee)} · ${t.priority}${t.dueDate?' · due '+t.dueDate.slice(0,10):''}</small>
+      ${t.overdue?'<span class="badge overdue">OVERDUE</span>':t.dueSoon?'<span class="badge soon">DUE SOON</span>':''}<br>
+      ${t.labels.map(l=>`<span class="chip" style="background:${esc(l.color)}">${esc(l.name)}</span>`).join('')}
+      <br><select onclick="event.stopPropagation()" onchange="move('${t.id}',this.value)">
+      ${Object.keys(NAMES).map(k=>`<option value="${k}" ${k===c?'selected':''}>${NAMES[k]}</option>`).join('')}</select>
+    </div>`).join('')||'<small>No tasks</small>'}</div>`).join('');
+  $('activity').innerHTML=boardData.activity.map(a=>`<li><b>${esc(a.type)}</b> ${esc(a.payload.title||a.payload.body||'')} <small>${new Date(a.at).toLocaleTimeString()}</small></li>`).join('');
+  const [n,an,j,pr]=await Promise.all([api('/api/notifications'),api(`/api/teams/${teamId}/analytics`),api('/api/jobs'),api('/api/presence')]);
+  $('unread').textContent=n.unread+' unread';
+  $('notifs').innerHTML=n.notifications.slice(0,15).map(x=>`<li class="${x.read?'':'unread'}">${esc(x.message)} <small>${new Date(x.at).toLocaleString()}</small>
+    ${x.read?'':`<button class="ghost" onclick="markRead('${x.id}')">Read</button>`}</li>`).join('')||'<li>None</li>';
+  const bars=(obj)=>{const max=Math.max(1,...Object.values(obj));return Object.entries(obj).map(([k,v])=>
+    `<div class="bar-row"><span>${esc(k)}</span><div class="bar" style="width:${Math.round(220*v/max)}px"></div><b>${v}</b></div>`).join('');};
+  $('analytics').innerHTML=`<p><b>${an.completionPct}% complete</b> · ${an.total} tasks · ${an.overdue} overdue · ${an.dueSoon} due soon ·
+    avg cycle ${an.cycleTimeAvgHours??'—'}h</p><h4>By column</h4>${bars(an.byColumn)}<h4>By priority</h4>${bars(an.byPriority)}<h4>By assignee</h4>${bars(an.byAssignee)}`;
+  const bmax=Math.max(1,...an.burndown.map(d=>d.remaining));
+  $('burn').innerHTML=an.burndown.map(d=>`<div title="${d.date}: ${d.remaining} remaining, ${d.completed} completed" style="height:${Math.max(4,Math.round(86*d.remaining/bmax))}px"></div>`).join('');
+  $('jobs').innerHTML=j.jobs.slice(0,10).map(x=>`<li><b>${esc(x.type)}</b> — ${x.status}${x.result?' · '+esc(JSON.stringify(x.result)):''} <small>${new Date(x.createdAt).toLocaleTimeString()}</small></li>`).join('')||'<li>Queue empty</li>';
+  renderPresence(pr.presence);
+  if(selected) showDetail(selected,true);
+}
+async function addTask(){
+  try{
+    await api('/api/tasks',{method:'POST',body:JSON.stringify({teamId,title:$('tTitle').value,priority:$('tPriority').value,
+      assigneeId:$('tAssignee').value||null,dueDate:$('tDue').value||null,
+      labelIds:[...document.querySelectorAll('.tLabel:checked')].map(x=>x.value)})});
+    $('tTitle').value='';$('taskErr').textContent=''; load();
+  }catch(e){$('taskErr').textContent=e.message;}
+}
+async function addLabel(){
+  try{await api(`/api/teams/${teamId}/labels`,{method:'POST',body:JSON.stringify({name:$('lName').value,color:$('lColor').value})});
+  $('lName').value='';load();}catch(e){$('taskErr').textContent=e.message;}
+}
+async function move(id,column){try{await api(`/api/tasks/${id}/move`,{method:'POST',body:JSON.stringify({column})});load();}catch(e){alert(e.message);load();}}
+function drop(e,column){e.preventDefault();document.querySelectorAll('.col').forEach(c=>c.classList.remove('over'));
+  const id=e.dataTransfer.getData('text/plain'); if(id)move(id,column);}
+async function showDetail(id,keep){
+  selected=id;
+  try{
+    const t=await api('/api/tasks/'+id);
+    $('detail').style.display='';
+    $('detail').innerHTML=`<h3 style="margin-top:0">${esc(t.title)}</h3>
+    <p>${esc(t.description||'')} <small>${esc(t.assignee)} · ${t.priority} · ${NAMES[t.column]}${t.dueDate?' · due '+t.dueDate.slice(0,10):''}</small>
+    ${t.overdue?'<span class="badge overdue">OVERDUE</span>':''}</p>
+    <p>${t.labels.map(l=>`<span class="chip" style="background:${esc(l.color)}">${esc(l.name)}</span>`).join('')}</p>
+    <input id="editTitle" value="${esc(t.title)}" size="30"><input id="editDue" type="date" value="${t.dueDate?t.dueDate.slice(0,10):''}">
+    <button onclick="editTask('${t.id}')">Save edit</button>
+    <button class="danger" onclick="deleteTask('${t.id}')">Delete</button>
+    <button class="ghost" onclick="selected=null;document.getElementById('detail').style.display='none'">Close</button>
+    <h4>Comments</h4><ul>${t.comments.map(c=>`<li><b>${esc(c.author)}</b>: ${esc(c.body)} <small>${new Date(c.at).toLocaleString()}</small></li>`).join('')||'<li>No comments</li>'}</ul>
+    <input id="commentBody" placeholder="Add a comment" size="40" onkeydown="if(event.key==='Enter')comment('${t.id}')">
+    <button onclick="comment('${t.id}')">Comment</button>`;
+  }catch(e){if(!keep)alert(e.message);}
+}
+async function editTask(id){try{await api('/api/tasks/'+id,{method:'PATCH',body:JSON.stringify({title:$('editTitle').value,dueDate:$('editDue').value||null})});load();}catch(e){alert(e.message);}}
+async function deleteTask(id){if(!confirm('Delete this task?'))return;try{await api('/api/tasks/'+id,{method:'DELETE'});selected=null;$('detail').style.display='none';load();}catch(e){alert(e.message);}}
+async function comment(id){try{await api(`/api/tasks/${id}/comments`,{method:'POST',body:JSON.stringify({body:$('commentBody').value})});load();}catch(e){alert(e.message);}}
+async function markRead(id){await api(`/api/notifications/${id}/read`,{method:'POST',body:'{}'});load();}
+async function readAll(){await api('/api/notifications/read-all',{method:'POST',body:'{}'});load();}
+async function enqueue(type){try{await api('/api/jobs',{method:'POST',body:JSON.stringify({type,teamId})});load();}catch(e){alert(e.message);}}
+async function processJobs(){await api('/api/jobs/process',{method:'POST',body:'{}'});load();}
+function clearFilters(){$('fQ').value='';$('fAssignee').value='';$('fPriority').value='';$('fLabel').value='';$('fOverdue').checked=false;load();}
+if(token) start().catch(()=>{token='';localStorage.removeItem('pb_token');});
+</script></body></html>
