@@ -1,0 +1,13 @@
+<!doctype html><title>PulseBoard</title><style>body{font-family:system-ui;margin:30px}button,input,select{padding:8px;margin:4px}.cols{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.col{background:#f6f6f6;border-radius:12px;padding:12px;min-height:200px}.card{background:#fff;border-radius:8px;padding:10px;margin:8px 0}</style>
+<h1>PulseBoard — Realtime Task Board</h1><p id=live>Connecting live stream…</p>
+<input id=title placeholder="New task"><button onclick=add()>Add task</button><div class=cols id=cols></div>
+<script>
+let teamId;const names={todo:'To do',in_progress:'In progress',review:'Review',done:'Done'};
+async function load(){const h=await (await fetch('/api/health')).json();teamId=h.teamId;
+ const b=await (await fetch(`/api/teams/${teamId}/board`)).json();
+ cols.innerHTML=Object.entries(b.columns).map(([c,tasks])=>`<div class=col><h3>${names[c]}</h3>${tasks.map(t=>`<div class=card><b>${t.title}</b><p>${t.assignee} · ${t.priority}</p><select onchange="move('${t.id}',this.value)">${Object.keys(names).map(k=>`<option ${k===c?'selected':''} value=${k}>${names[k]}</option>`).join('')}</select></div>`).join('')}</div>`).join('')}
+async function add(){await fetch('/api/tasks',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({teamId,title:title.value,assignee:'Deepanshu'})});title.value=''}
+async function move(id,column){await fetch(`/api/tasks/${id}/move`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({column})})}
+new EventSource('/api/events').onmessage=e=>{live.textContent='Live: '+e.data;load()};
+load();
+</script>
