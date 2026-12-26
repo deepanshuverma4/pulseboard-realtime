@@ -89,7 +89,7 @@ function openApi() {
   };
 }
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
@@ -219,5 +219,6 @@ createServer(async (req, res) => {
     if (!res.headersSent) fail(res, e);
     else res.end();
   }
-}).listen(process.env.PORT || 4103, () =>
-  console.log('PulseBoard http://localhost:' + (process.env.PORT || 4103)));
+});
+if (process.argv[1] && import.meta.url === new URL('file://'+process.argv[1]).href) server.listen(process.env.PORT || 4103, () => console.log('PulseBoard http://localhost:' + (process.env.PORT || 4103)));
+export default server;
