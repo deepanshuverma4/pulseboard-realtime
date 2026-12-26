@@ -1,1 +1,14 @@
-{"description":"Original realtime task board: teams, tasks, comments, SSE live updates","engines":{"node":">=20"},"name":"pulseboard-realtime","private":true,"scripts":{"start":"node src/server.js","test":"node --test"},"type":"module","version":"1.0.0"}
+{
+  "description": "Original realtime task board: auth+RBAC, labels, due dates, notifications, analytics, audit, jobs, SSE live updates",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "pulseboard-realtime",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "type": "module",
+  "version": "2.0.0"
+}
